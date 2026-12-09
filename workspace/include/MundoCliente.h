@@ -21,6 +21,8 @@ class CMundo
         int fd;
         int fd_mem;
         DatosMemCompartida* dat;
+        int fd_fifo_ser_cli;
+        int fd_fifo_cli_ser;
 
 public:
 	void Init();

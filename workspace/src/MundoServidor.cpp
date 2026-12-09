@@ -2,7 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoServidor.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -26,6 +26,14 @@ CMundo::~CMundo()
         if (fd>=0){
           close(fd);
         }
+        if (fd_fifo_ser_cli>=0){
+          close(fd_fifo_ser_cli);
+          unlink("/tmp/tuberia_ser_cli");
+        }
+        if (fd_fifo_cli_ser>=0){
+          close(fd_fifo_cli_ser);
+        }
+        
 }
 
 void CMundo::InitGL()
@@ -149,9 +157,9 @@ void CMundo::OnTimer(int value)
 		esfera.velocidad.y=2+2*rand()/(float)RAND_MAX;
 		puntos2++;
 		if (fd >=0){
-		char buffer[1024];
-		sprintf(buffer,"Jugador 2 marca 1 punto, lleva un total de %d puntos.\n", puntos2);
-                write(fd, buffer, strlen(buffer));
+		 char buffer[1024];
+		 sprintf(buffer,"Jugador 2 marca 1 punto, lleva un total de %d puntos.\n", puntos2);
+                 write(fd, buffer, strlen(buffer));
 		}
 	}
 
@@ -194,7 +202,9 @@ void CMundo::OnTimer(int value)
           esfera.velocidad.y = 0;
 	 }
 	}
-
+	char cad[200];
+          sprintf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x,esfera.centro.y,jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2, puntos1, puntos2);
+        write(fd_fifo_ser_cli,cad,sizeof(cad));
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
@@ -210,6 +220,13 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 
 	}
 }
+
+void* hilo_comandos(void* d){
+    CMundo* p=(CMundo*) d;
+    p->RecibeComandosJugador();
+    return NULL;
+  }
+
 
 void CMundo::Init()
 {
@@ -245,7 +262,7 @@ void CMundo::Init()
 	fd = open("/tmp/tuberia_tenis", O_WRONLY);
         if (fd < 0) {
         perror("Error al abrir la tubería FIFO en tenis");
-        }
+        }/*
         fd_mem = open ("/tmp/memoria_tenis",O_CREAT|O_TRUNC|O_RDWR,0666);
         if (fd_mem >= 0){
           ftruncate (fd_mem,sizeof(DatosMemCompartida));
@@ -254,5 +271,34 @@ void CMundo::Init()
         }
         else {
         perror("Error al abrir");
+        }*/
+        if (mkfifo("/tmp/tuberia_ser_cli",0666)<0){
+          perror("Error al crear tuberia FIFO");
         }
+        fd_fifo_ser_cli=open("/tmp/tuberia_ser_cli",O_WRONLY);
+        if (fd_fifo_ser_cli<0){
+          perror("Error al abrir la tuberia FIFO de servidor a cliente");
+        }
+        
+        mkfifo("/tmp/tuberia_cli_ser", 0666);
+    fd_fifo_cli_ser = open("/tmp/tuberia_cli_ser", O_RDONLY);
+    if (fd_fifo_cli_ser < 0) {
+        perror("Error al abrir la tuberia FIFO de cliente a servidor");
+    }
+       pthread_create(&thid1, NULL, hilo_comandos, this); 
+}
+
+
+void CMundo::RecibeComandosJugador(){
+     while (1) {
+            usleep(10);
+            char cad[100];
+            read(fd_fifo_cli_ser, cad, sizeof(cad));
+            unsigned char key;
+            sscanf(cad,"%c",&key);
+            if(key=='s')jugador1.velocidad.y=-4;
+            if(key=='w')jugador1.velocidad.y=4;
+            if(key=='l')jugador2.velocidad.y=-4;
+            if(key=='o')jugador2.velocidad.y=4;
+       }
 }
