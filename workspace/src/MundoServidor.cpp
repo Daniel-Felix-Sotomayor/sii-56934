@@ -23,17 +23,13 @@ CMundo::CMundo()
 
 CMundo::~CMundo()
 {
-        if (fd>=0){
-          close(fd);
-        }
-        if (fd_fifo_ser_cli>=0){
-          close(fd_fifo_ser_cli);
-          unlink("/tmp/tuberia_ser_cli");
-        }
-        if (fd_fifo_cli_ser>=0){
-          close(fd_fifo_cli_ser);
-        }
-        
+    if (fd >= 0) {
+        close(fd);
+    }
+    for (size_t i = 0; i < conexiones.size(); i++) {
+        conexiones[i].Close();
+    }
+    servidor.Close();
 }
 
 void CMundo::InitGL()
@@ -141,13 +137,13 @@ void CMundo::OnTimer(int value)
 	jugador1.Rebota(esfera);
 	jugador2.Rebota(esfera);
 	
-	if (dat	!= NULL){
+	/*if (dat	!= NULL){
 	dat -> esfera = esfera;	
 	dat -> raqueta1 = jugador1;
 	
 	if (dat -> accion ==1) OnKeyboardDown('w',0,0);
 	else if (dat -> accion ==-1) OnKeyboardDown('s',0,0);
-	}
+	}*/
 	
 	if(fondo_izq.Rebota(esfera))
 	{
@@ -202,9 +198,15 @@ void CMundo::OnTimer(int value)
           esfera.velocidad.y = 0;
 	 }
 	}
-	char cad[200];
-          sprintf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x,esfera.centro.y,jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2, puntos1, puntos2);
-        write(fd_fifo_ser_cli,cad,sizeof(cad));
+char cad[200];
+sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+        esfera.centro.x, esfera.centro.y,
+        jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
+        jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
+        puntos1, puntos2);
+for (size_t i = 0; i < conexiones.size(); i++) {
+    conexiones[i].Send(cad, sizeof(cad));
+}
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
@@ -221,12 +223,31 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 	}
 }
 
-void* hilo_comandos(void* d){
+/*void* hilo_comandos(void* d){
     CMundo* p=(CMundo*) d;
     p->RecibeComandosJugador();
     return NULL;
-  }
+  }*/
+struct InfoCliente {
+    CMundo* mundo;
+    int indice;
+};
+void* hilo_comandos(void* d)
+{
+    InfoCliente* info = (InfoCliente*) d;
+    CMundo* p = info->mundo;
+    int idx = info->indice;
+    delete info;
+    p->RecibeComandosJugador(idx);
+    return NULL;
+}
 
+void* hilo_conexiones(void* d)
+{
+    CMundo* p = (CMundo*) d;
+    p->GestionaConexiones();
+    return NULL;
+}
 
 void CMundo::Init()
 {
@@ -272,33 +293,46 @@ void CMundo::Init()
         else {
         perror("Error al abrir");
         }*/
-        if (mkfifo("/tmp/tuberia_ser_cli",0666)<0){
-          perror("Error al crear tuberia FIFO");
-        }
-        fd_fifo_ser_cli=open("/tmp/tuberia_ser_cli",O_WRONLY);
-        if (fd_fifo_ser_cli<0){
-          perror("Error al abrir la tuberia FIFO de servidor a cliente");
-        }
-        
-        mkfifo("/tmp/tuberia_cli_ser", 0666);
-    fd_fifo_cli_ser = open("/tmp/tuberia_cli_ser", O_RDONLY);
-    if (fd_fifo_cli_ser < 0) {
-        perror("Error al abrir la tuberia FIFO de cliente a servidor");
-    }
-       pthread_create(&thid1, NULL, hilo_comandos, this); 
+char ip[] = "127.0.0.1";
+if (servidor.InitServer(ip, 7777) < 0) {
+    perror("Error al iniciar el servidor");
+}
+pthread_create(&thid_conexiones, NULL, hilo_conexiones, this);
 }
 
 
-void CMundo::RecibeComandosJugador(){
-     while (1) {
-            usleep(10);
-            char cad[100];
-            read(fd_fifo_cli_ser, cad, sizeof(cad));
-            unsigned char key;
-            sscanf(cad,"%c",&key);
-            if(key=='s')jugador1.velocidad.y=-4;
-            if(key=='w')jugador1.velocidad.y=4;
-            if(key=='l')jugador2.velocidad.y=-4;
-            if(key=='o')jugador2.velocidad.y=4;
-       }
+void CMundo::RecibeComandosJugador(int indice){
+while (1) {
+        char cad[100];
+        if (conexiones[indice].Receive(cad, sizeof(cad)) <= 0) break;
+        unsigned char key;
+        sscanf(cad, "%c", &key);
+        if (indice == 0) {
+            if (key == 'w') jugador1.velocidad.y = 4;
+            if (key == 's') jugador1.velocidad.y = -4;
+        } else if (indice == 1) {
+            if (key == 'o' || key == 'w') jugador2.velocidad.y = 4;
+            if (key == 'l' || key == 's') jugador2.velocidad.y = -4;
+        }
+    }
+}
+
+void CMundo::GestionaConexiones()
+{
+    while (1) {
+        Socket s = servidor.Accept();
+        char nombre[100];
+        if (s.Receive(nombre, sizeof(nombre)) > 0) {
+            printf("Cliente conectado (%zu): %s\n", conexiones.size(), nombre);
+            conexiones.push_back(s);
+            nombres.push_back(std::string(nombre));
+
+            InfoCliente* info = new InfoCliente();
+            info->mundo = this;
+            info->indice = (int)conexiones.size() - 1;
+
+            pthread_t th;
+            pthread_create(&th, NULL, hilo_comandos, info);
+        }
+    }
 }

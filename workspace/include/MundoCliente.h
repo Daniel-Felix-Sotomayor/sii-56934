@@ -15,6 +15,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+#include "Socket.h"
 
 class CMundo  
 {
@@ -22,7 +23,7 @@ class CMundo
         int fd_mem;
         DatosMemCompartida* dat;
         int fd_fifo_ser_cli;
-        int fd_fifo_cli_ser;
+        Socket socket_cliente;
 
 public:
 	void Init();

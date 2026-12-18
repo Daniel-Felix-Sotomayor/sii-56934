@@ -17,15 +17,15 @@
 #include "DatosMemCompartida.h"
 #include <pthread.h>
 #include <sys/stat.h>
+#include "Socket.h"
 
 class CMundo  
 {
-        int fd;
-        int fd_mem;
-        DatosMemCompartida* dat;
-        int fd_fifo_ser_cli;
-        int fd_fifo_cli_ser;
-        pthread_t thid1;
+int fd;
+    Socket servidor;
+    std::vector<Socket> conexiones;
+    std::vector<std::string> nombres;
+    pthread_t thid_conexiones;
 
 public:
 	void Init();
@@ -36,7 +36,8 @@ public:
 	void OnKeyboardDown(unsigned char key, int x, int y);
 	void OnTimer(int value);
 	void OnDraw();	
-	void RecibeComandosJugador();
+	void RecibeComandosJugador(int indice);
+	void GestionaConexiones();
 
 	Esfera esfera;
 	std::vector<Plano> paredes;

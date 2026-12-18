@@ -24,21 +24,11 @@ CMundo::CMundo()
 
 CMundo::~CMundo()
 {
-        if (fd>=0){
-          close(fd);
-        }
-        if (fd_fifo_ser_cli>=0){
-          close(fd_fifo_ser_cli);
-        }
-        if (fd_fifo_cli_ser>=0){
-          close (fd_fifo_cli_ser);
-          unlink("/tmp/tuberia_cli_ser");
-        }
-        
-        if (dat != NULL && dat != MAP_FAILED) {
-    munmap(dat, sizeof(DatosMemCompartida));
-    unlink("/tmp/memoria_tenis");
-}
+    socket_cliente.Close();
+    if (dat != NULL && dat != MAP_FAILED) {
+        munmap(dat, sizeof(DatosMemCompartida));
+        unlink("/tmp/memoria_tenis");
+    }
 }
 
 void CMundo::InitGL()
@@ -132,21 +122,18 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {	
-    if (fd_fifo_ser_cli >= 0) {
-        char cad[200];
-        if (read(fd_fifo_ser_cli, cad, sizeof(cad)) > 0) {
-            sscanf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
-                   &esfera.centro.x, &esfera.centro.y,
-                   &jugador1.x1, &jugador1.y1, &jugador1.x2, &jugador1.y2,
-                   &jugador2.x1, &jugador2.y1, &jugador2.x2, &jugador2.y2,
-                   &puntos1, &puntos2); 
-        }
-    }
-    
-    if (dat != NULL && dat != MAP_FAILED) {
+   char cad[200];
+if (socket_cliente.Receive(cad, sizeof(cad)) > 0) {
+    sscanf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+           &esfera.centro.x, &esfera.centro.y,
+           &jugador1.x1, &jugador1.y1, &jugador1.x2, &jugador1.y2,
+           &jugador2.x1, &jugador2.y1, &jugador2.x2, &jugador2.y2,
+           &puntos1, &puntos2);
+}
+
+if (dat != NULL && dat != MAP_FAILED) {
     dat->esfera = esfera;
     dat->raqueta1 = jugador1;
-
     if (dat->accion == 1) OnKeyboardDown('w', 0, 0);
     else if (dat->accion == -1) OnKeyboardDown('s', 0, 0);
 }
@@ -154,11 +141,9 @@ void CMundo::OnTimer(int value)
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
-if (fd_fifo_cli_ser >= 0) {
-        char cad[100];
-        sprintf(cad, "%c", key);
-        write(fd_fifo_cli_ser, cad, sizeof(cad));
-    }
+char cad[100];
+sprintf(cad, "%c", key);
+socket_cliente.Send(cad, sizeof(cad));
 }
 
 void CMundo::Init()
@@ -205,12 +190,13 @@ void CMundo::Init()
         else {
         perror("Error al abrir memoria compartida en cliente");
         }
-        fd_fifo_ser_cli = open("/tmp/tuberia_ser_cli",O_RDONLY);
-        if (mkfifo("/tmp/tuberia_cli_ser",0666)<0){
-        perror("Error al crear tuberia FIFO");
+        char nombre[100];
+        printf("Introduce tu nombre: ");
+        scanf("%99s", nombre);
+
+        char ip[] = "127.0.0.1";
+        if (socket_cliente.Connect(ip, 7777) < 0) {
+        perror("Error al conectar con el servidor");
         }
-        fd_fifo_cli_ser=open("/tmp/tuberia_cli_ser",O_WRONLY);
-        if (fd_fifo_cli_ser<0){
-          perror("Error al abrir la tuberia FIFO de cliente a servidor");
-        }
+        socket_cliente.Send(nombre, sizeof(nombre));
 }
